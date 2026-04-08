@@ -1,0 +1,7 @@
+models/*.pth
+models/*.pkl
+models/*.pt
+__pycache__/
+*.pyc
+.env
+vendor/

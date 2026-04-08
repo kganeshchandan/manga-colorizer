@@ -1,0 +1,17 @@
+# Model weights (large files — download manually, see README)
+manga_colorizer/models/*.zip
+manga_colorizer/models/*.pth
+manga_colorizer/models/*.pt
+manga_colorizer/models/*.pkl
+manga_colorizer/vendor/manga-colorization-v2/denoising/models/*.pth
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.env
+*.egg-info/
+
+# Environments
+venv/
+.venv/
