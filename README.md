@@ -76,6 +76,7 @@ Or download manually from Google Drive and place them at the paths above:
 ### 4. Start the server
 
 ```bash
+cd manga-colorizer   # must run from the repo root
 conda activate manga_colorizer
 uvicorn manga_colorizer.main:app --host 0.0.0.0 --port 8000
 ```
