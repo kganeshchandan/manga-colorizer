@@ -29,7 +29,7 @@ Automatically colorize black & white manga panels in your browser using a locall
 ### 1. Clone the repo
 
 ```bash
-git clone --recurse-submodules https://github.com/yourname/manga-colorizer.git
+git clone --recurse-submodules https://github.com/kganeshchandan/manga-colorizer.git
 cd manga-colorizer
 ```
 
