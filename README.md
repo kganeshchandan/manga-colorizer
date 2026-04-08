@@ -198,3 +198,9 @@ manga-colorizer/
 ## License
 
 MIT
+
+---
+
+## Disclaimer
+
+This project was fully vibe coded using [Claude Code](https://claude.ai/code) — Anthropic's AI coding tool. Every file, from the FastAPI server to the Chrome extension, was written through a conversation with Claude. No line of code was written by hand.
