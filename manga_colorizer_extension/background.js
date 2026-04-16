@@ -1,5 +1,5 @@
 const API_URL = 'http://localhost:8000/colorize';
-const API_BATCH_URL = 'http://localhost:8000/colorize/batch';
+const API_CHAPTER_URL = 'http://localhost:8000/colorize/chapter';
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.action === 'colorize') {
@@ -12,8 +12,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.action === 'colorizeBatch') {
-    handleColorizeBatch(message.requestId, message.items || [], sender).catch(() => {});
+  if (message.action === 'colorizeChapter') {
+    handleColorizeChapter(message.requestId, message.items || [], sender).catch(() => {});
     sendResponse({ success: true, accepted: true });
     return true;
   }
@@ -41,6 +41,17 @@ async function getCookieHeader(url) {
   const seen = new Set();
   const unique = cookies.filter(c => seen.has(c.name) ? false : seen.add(c.name));
   return unique.map(c => `${c.name}=${c.value}`).join('; ');
+}
+
+async function buildFetchHeaders(imageUrl, referer) {
+  const cookieHeader = await getCookieHeader(imageUrl);
+  const headers = {
+    Referer: referer || imageUrl,
+    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+  };
+  if (cookieHeader) headers.Cookie = cookieHeader;
+  return headers;
 }
 
 async function handleColorize(imageUrl, referer) {
@@ -72,9 +83,9 @@ async function handleColorizeBase64(base64ImageData) {
   return { success: true, imageData: await blobToBase64(resultBlob) };
 }
 
-async function handleColorizeBatch(requestId, items, sender) {
+async function handleColorizeChapter(requestId, items, sender) {
   if (!requestId) {
-    throw new Error('Missing batch request id.');
+    throw new Error('Missing chapter request id.');
   }
 
   const target = {
@@ -82,75 +93,55 @@ async function handleColorizeBatch(requestId, items, sender) {
     frameId: sender.frameId,
   };
   if (!target.tabId && target.tabId !== 0) {
-    throw new Error('Missing tab context for batch response.');
+    throw new Error('Missing tab context for chapter response.');
   }
 
-  if (!items.length) {
-    await notifyBatchComplete(target, requestId);
-    return;
-  }
+  const manifestEntries = [];
+  const formData = new FormData();
 
-  const prepared = await Promise.all(items.map(async (item, index) => {
-    try {
-      return {
-        index,
-        blob: await fetchSourceBlob(item),
-      };
-    } catch (error) {
-      return {
-        index,
-        error: error.message,
-      };
-    }
-  }));
-
-  const successful = prepared.filter(entry => entry.blob);
-
-  if (successful.length > 0) {
-    const formData = new FormData();
-    successful.forEach((entry, idx) => {
-      formData.append('files', entry.blob, `panel-${idx}.png`);
-    });
-
-    const response = await fetch(API_BATCH_URL, { method: 'POST', body: formData });
-    if (!response.ok) {
-      throw new Error(`Server error: ${response.status}`);
-    }
-
-    const payload = await response.json();
-    if (!Array.isArray(payload.images) || payload.images.length !== successful.length) {
-      throw new Error('Batch response did not match the submitted image count.');
-    }
-
-    for (let idx = 0; idx < successful.length; idx += 1) {
-      const entry = successful[idx];
-      await sendToContent(target, {
-        action: 'colorizeBatchItem',
-        requestId,
-        index: entry.index,
-        result: {
-          success: true,
-          imageData: `data:image/png;base64,${payload.images[idx]}`,
-        },
+  for (const item of items) {
+    if (item.imageData) {
+      const fileName = `${item.id}.png`;
+      formData.append('files', base64ToBlob(item.imageData), fileName);
+      manifestEntries.push({
+        id: item.id,
+        source: 'upload',
+        upload_key: fileName,
       });
+      continue;
     }
-  }
 
-  for (const entry of prepared.filter(item => item.error)) {
-    await sendToContent(target, {
-      action: 'colorizeBatchItem',
-      requestId,
-      index: entry.index,
-      result: { success: false, error: entry.error },
+    manifestEntries.push({
+      id: item.id,
+      source: 'url',
+      image_url: item.imageUrl,
+      headers: await buildFetchHeaders(item.imageUrl, item.referer),
     });
   }
 
-  await notifyBatchComplete(target, requestId);
-}
+  formData.append('manifest', JSON.stringify({ entries: manifestEntries }));
 
-function notifyBatchComplete(target, requestId) {
-  return sendToContent(target, {
-    action: 'colorizeBatchComplete',
+  const response = await fetch(API_CHAPTER_URL, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!response.ok) {
+    throw new Error(`Server error: ${response.status}`);
+  }
+
+  const payload = await response.json();
+  const results = Array.isArray(payload.results) ? payload.results : [];
+
+  for (const result of results) {
+    await sendToContent(target, {
+      action: 'colorizeChapterItem',
+      requestId,
+      result,
+    });
+  }
+
+  await sendToContent(target, {
+    action: 'colorizeChapterComplete',
     requestId,
   });
 }
@@ -160,19 +151,8 @@ function sendToContent(target, payload) {
 }
 
 async function fetchSourceBlob(item) {
-  if (item.imageData) {
-    return base64ToBlob(item.imageData);
-  }
-
   const { imageUrl, referer } = item;
-  const cookieHeader = await getCookieHeader(imageUrl);
-  const headers = {
-    'Referer': referer || imageUrl,
-    'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    'Accept': 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-  };
-  if (cookieHeader) headers.Cookie = cookieHeader;
-
+  const headers = await buildFetchHeaders(imageUrl, referer);
   const imgResponse = await fetch(imageUrl, { headers });
   if (!imgResponse.ok) throw new Error(`Failed to fetch image: ${imgResponse.status}`);
   return imgResponse.blob();

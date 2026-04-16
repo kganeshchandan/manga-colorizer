@@ -2,12 +2,12 @@
   'use strict';
 
   const MIN_SIZE = 100;
-  const COLORIZE_ALL_BATCH_SIZE = 6;
   const MAX_PARALLEL_COLORIZATIONS = 3;
   const processedEls = new WeakSet();
-  const pendingBatchRequests = new Map();
+  const pendingChapterRequests = new Map();
   let autoColorize = false;
   let currentProcessingMode = 'idle';
+  let chapterModeActive = false;
   let activeColorizations = 0;
   const colorizeQueue = [];
 
@@ -57,7 +57,7 @@
 
   async function colorizeImg(img, btn) {
     if (img.dataset.colorized === 'true') return;
-    if (autoColorize) setProcessingMode('single');
+    if (!chapterModeActive) setProcessingMode('single');
     btn.textContent = '⏳';
     btn.disabled = true;
 
@@ -97,7 +97,7 @@
 
   function colorizeCanvas(canvas, btn) {
     if (canvas.dataset.colorized === 'true') return Promise.resolve();
-    if (autoColorize) setProcessingMode('single');
+    if (!chapterModeActive) setProcessingMode('single');
     btn.textContent = '⏳';
     btn.disabled = true;
 
@@ -146,20 +146,22 @@
     });
   }
 
-  function prepareImgBatchEntry(img, btn) {
+  function prepareImgChapterEntry(img, btn, index) {
     if (img.dataset.colorized === 'true') return null;
     btn.textContent = '⏳';
     btn.disabled = true;
+    const id = `img-${Date.now()}-${index}`;
 
     try {
       const base64 = imgToBase64(img);
       return {
+        id,
         type: 'img',
         target: img,
         btn,
         request: base64
-          ? { imageData: base64, referer: window.location.href }
-          : { imageUrl: img.src, referer: window.location.href },
+          ? { id, imageData: base64, referer: window.location.href }
+          : { id, imageUrl: img.src, referer: window.location.href },
       };
     } catch (e) {
       btn.textContent = '❌';
@@ -169,17 +171,20 @@
     }
   }
 
-  function prepareCanvasBatchEntry(canvas, btn) {
+  function prepareCanvasChapterEntry(canvas, btn, index) {
     if (canvas.dataset.colorized === 'true') return null;
     btn.textContent = '⏳';
     btn.disabled = true;
+    const id = `canvas-${Date.now()}-${index}`;
 
     try {
       return {
+        id,
         type: 'canvas',
         target: canvas,
         btn,
         request: {
+          id,
           imageData: canvas.toDataURL('image/png').split(',')[1],
           referer: window.location.href,
         },
@@ -191,9 +196,9 @@
     }
   }
 
-  function applyBatchSuccess(entry, imageData) {
+  function applyChapterSuccess(entry, imageData) {
     if (entry.type === 'img') {
-      entry.target.src = imageData;
+      entry.target.src = `data:image/png;base64,${imageData}`;
       entry.target.dataset.colorized = 'true';
       entry.btn.textContent = '✅';
       notifyImageColorized();
@@ -216,7 +221,7 @@
         entry.btn.disabled = false;
         resolve();
       };
-      colorizedImg.src = imageData;
+      colorizedImg.src = `data:image/png;base64,${imageData}`;
     });
   }
 
@@ -231,44 +236,49 @@
     })).then(() => {});
   }
 
-  function colorizeEntriesBatch(entries) {
+  function colorizeChapter(entries) {
     if (!entries.length) return Promise.resolve();
     setProcessingMode('batch');
+    chapterModeActive = true;
 
-    const requestId = `batch-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const requestId = `chapter-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     return new Promise((resolve) => {
-      const cleanup = () => pendingBatchRequests.delete(requestId);
+      const cleanup = () => pendingChapterRequests.delete(requestId);
       const timeout = setTimeout(async () => {
         cleanup();
+        chapterModeActive = false;
         await fallbackEntriesToSingles(entries);
         resolve();
-      }, 60000);
+      }, 120000);
 
-      pendingBatchRequests.set(requestId, {
-        entries,
-        results: new Map(),
+      pendingChapterRequests.set(requestId, {
+        entriesById: new Map(entries.map((entry) => [entry.id, entry])),
+        pendingIds: new Set(entries.map((entry) => entry.id)),
+        operations: [],
         async onComplete() {
           clearTimeout(timeout);
           cleanup();
+          await Promise.all(this.operations);
 
-          const applied = [];
-          for (let idx = 0; idx < entries.length; idx += 1) {
-            const result = this.results.get(idx);
-            if (!result || !result.success) {
-              await fallbackEntriesToSingles(entries.slice(idx, idx + 1));
-              continue;
-            }
-            applied.push(applyBatchSuccess(entries[idx], result.imageData));
+          if (this.pendingIds.size > 0) {
+            const remainingEntries = [...this.pendingIds]
+              .map((id) => this.entriesById.get(id))
+              .filter(Boolean);
+            chapterModeActive = false;
+            await fallbackEntriesToSingles(remainingEntries);
+          } else {
+            chapterModeActive = false;
+            setProcessingMode('batch');
           }
-          await Promise.all(applied);
+
           resolve();
         },
       });
 
       chrome.runtime.sendMessage(
         {
-          action: 'colorizeBatch',
+          action: 'colorizeChapter',
           requestId,
           items: entries.map((entry) => entry.request),
         },
@@ -276,6 +286,7 @@
           if (chrome.runtime.lastError || !response || response.success === false || response.accepted !== true) {
             clearTimeout(timeout);
             cleanup();
+            chapterModeActive = false;
             await fallbackEntriesToSingles(entries);
             resolve();
           }
@@ -318,7 +329,7 @@
     btn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); onClickFn(btn); });
     wrapper.appendChild(btn);
 
-    if (autoColorize) {
+    if (autoColorize && currentProcessingMode !== 'single') {
       enqueueColorization(() => onClickFn(btn));
     }
   }
@@ -385,32 +396,37 @@
 
   function triggerColorizeAll() {
     autoColorize = true;
+    chapterModeActive = false;
+    setProcessingMode('single');
 
-    const imgs = [...document.querySelectorAll('img')]
-      .filter((img) => img.naturalWidth >= MIN_SIZE && img.naturalHeight >= MIN_SIZE && img.dataset.colorized !== 'true');
-    const canvases = [...document.querySelectorAll('canvas')]
-      .filter((canvas) => canvas.width >= MIN_SIZE && canvas.height >= MIN_SIZE && canvas.dataset.colorized !== 'true');
-    const entries = [];
+    const targets = [
+      ...[...document.querySelectorAll('img')]
+        .filter((img) => img.naturalWidth >= MIN_SIZE && img.naturalHeight >= MIN_SIZE && img.dataset.colorized !== 'true')
+        .map((img) => ({ kind: 'img', el: img })),
+      ...[...document.querySelectorAll('canvas')]
+        .filter((canvas) => canvas.width >= MIN_SIZE && canvas.height >= MIN_SIZE && canvas.dataset.colorized !== 'true')
+        .map((canvas) => ({ kind: 'canvas', el: canvas })),
+    ].sort((a, b) => {
+      const aRect = a.el.getBoundingClientRect();
+      const bRect = b.el.getBoundingClientRect();
+      const topDiff = aRect.top - bRect.top;
 
-    for (const img of imgs) {
-      const btn = img.closest('[data-mc-wrapper]')?.querySelector('[data-mc-btn]') || document.createElement('button');
-      const entry = prepareImgBatchEntry(img, btn);
-      if (entry) entries.push(entry);
-    }
-
-    for (const canvas of canvases) {
-      const btn = canvas.closest('[data-mc-wrapper]')?.querySelector('[data-mc-btn]') || document.createElement('button');
-      const entry = prepareCanvasBatchEntry(canvas, btn);
-      if (entry) entries.push(entry);
-    }
+      if (Math.abs(topDiff) > 8) return topDiff;
+      return aRect.left - bRect.left;
+    });
 
     (async () => {
-      for (let idx = 0; idx < entries.length; idx += COLORIZE_ALL_BATCH_SIZE) {
-        await colorizeEntriesBatch(entries.slice(idx, idx + COLORIZE_ALL_BATCH_SIZE));
+      for (const target of targets) {
+        const btn = target.el.closest('[data-mc-wrapper]')?.querySelector('[data-mc-btn]') || document.createElement('button');
+        if (target.kind === 'img') {
+          await colorizeImg(target.el, btn);
+        } else {
+          await colorizeCanvas(target.el, btn);
+        }
       }
     })();
 
-    return imgs.length + canvases.length;
+    return targets.length;
   }
 
   document.addEventListener('mc:colorizeAll', () => triggerColorizeAll());
@@ -421,18 +437,32 @@
       return true;
     }
 
-    if (message.action === 'colorizeBatchItem') {
-      const pending = pendingBatchRequests.get(message.requestId);
+    if (message.action === 'colorizeChapterItem') {
+      const pending = pendingChapterRequests.get(message.requestId);
       if (pending) {
-        pending.results.set(message.index, message.result);
+        const entry = pending.entriesById.get(message.result.id);
+        if (entry) {
+          pending.pendingIds.delete(message.result.id);
+          if (message.result.success) {
+            pending.operations.push(applyChapterSuccess(entry, message.result.image));
+          } else {
+            setProcessingMode('fallback');
+            entry.btn.disabled = false;
+            if (entry.type === 'img') {
+              pending.operations.push(colorizeImg(entry.target, entry.btn));
+            } else {
+              pending.operations.push(colorizeCanvas(entry.target, entry.btn));
+            }
+          }
+        }
       }
       return;
     }
 
-    if (message.action === 'colorizeBatchComplete') {
-      const pending = pendingBatchRequests.get(message.requestId);
+    if (message.action === 'colorizeChapterComplete') {
+      const pending = pendingChapterRequests.get(message.requestId);
       if (pending) {
-        pending.onComplete();
+        void pending.onComplete();
       }
       return;
     }
