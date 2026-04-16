@@ -4,68 +4,332 @@
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="script-src 'self'; connect-src http://localhost:8000;">
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      width: 280px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #1a1a2e;
-      color: #e0e0e0;
-      padding: 16px;
+    :root {
+      --bg-main: #151527;
+      --bg-panel: linear-gradient(180deg, rgba(29, 36, 74, 0.96), rgba(18, 27, 56, 0.96));
+      --bg-bar: rgba(255, 255, 255, 0.08);
+      --text-main: #f7f4ff;
+      --text-muted: #b8b6d3;
+      --text-soft: #908cab;
+      --accent: linear-gradient(90deg, #ff7b72, #ff2e88);
+      --accent-solid: #ff2e88;
+      --accent-soft: rgba(255, 46, 136, 0.18);
+      --success: #61d36a;
+      --danger: #ff6b6b;
     }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      width: 310px;
+      font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(circle at top left, rgba(255, 123, 114, 0.18), transparent 34%),
+        radial-gradient(circle at top right, rgba(255, 46, 136, 0.15), transparent 28%),
+        linear-gradient(180deg, #17162a, #11111d);
+      color: var(--text-main);
+      padding: 18px;
+    }
+
+    .shell {
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 18px;
+      padding: 18px;
+      background: rgba(16, 15, 32, 0.72);
+      box-shadow: 0 18px 32px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(10px);
+    }
+
     .header {
       display: flex;
       align-items: center;
-      gap: 10px;
-      margin-bottom: 14px;
+      gap: 12px;
+      margin-bottom: 18px;
     }
-    .header h1 { font-size: 15px; font-weight: 600; }
+
+    .emoji {
+      width: 38px;
+      height: 38px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 21px;
+      background: rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .header h1 {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .header p {
+      font-size: 12px;
+      color: var(--text-soft);
+    }
+
     .status-dot {
-      width: 10px; height: 10px; border-radius: 50%;
-      background: #555; flex-shrink: 0;
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: #555;
+      flex-shrink: 0;
       margin-left: auto;
+      box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.04);
     }
-    .status-dot.online  { background: #4caf50; }
-    .status-dot.offline { background: #f44336; }
-    .status-label { font-size: 11px; color: #888; }
+
+    .status-dot.online {
+      background: var(--success);
+    }
+
+    .status-dot.offline {
+      background: var(--danger);
+    }
+
     .stats {
-      background: #16213e;
-      border-radius: 8px;
-      padding: 10px 12px;
-      margin-bottom: 12px;
-      font-size: 13px;
-      line-height: 1.6;
+      background: var(--bg-panel);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
     }
-    .stats span { color: #90caf9; font-weight: 600; }
+
+    .stats-top {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .stats-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-soft);
+      margin-bottom: 6px;
+    }
+
+    .stats-value {
+      font-size: 28px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+    }
+
+    .stats-meta {
+      text-align: right;
+    }
+
+    .stats-meta strong {
+      display: block;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .stats-meta span {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--bg-bar);
+      margin-bottom: 10px;
+    }
+
+    .progress-fill {
+      width: 0%;
+      height: 100%;
+      border-radius: inherit;
+      background: var(--accent);
+      box-shadow: 0 0 18px rgba(255, 46, 136, 0.3);
+      transition: width 0.25s ease;
+    }
+
+    .progress-text {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .progress-text strong {
+      color: var(--text-main);
+      font-size: 13px;
+    }
+
+    .mode-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .mode-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-soft);
+    }
+
+    .mode-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 96px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-muted);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .mode-badge.batch {
+      background: rgba(97, 211, 106, 0.14);
+      color: #9ff1a7;
+      border-color: rgba(97, 211, 106, 0.24);
+    }
+
+    .mode-badge.single {
+      background: rgba(255, 123, 114, 0.16);
+      color: #ffc1ba;
+      border-color: rgba(255, 123, 114, 0.26);
+    }
+
+    .mode-badge.fallback {
+      background: rgba(255, 210, 102, 0.14);
+      color: #ffd978;
+      border-color: rgba(255, 210, 102, 0.26);
+    }
+
+    .mode-badge.idle {
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-muted);
+      border-color: rgba(255, 255, 255, 0.08);
+    }
+
     button#colorizeAll {
       width: 100%;
-      padding: 10px;
-      background: #e91e63;
+      padding: 12px 14px;
+      background: var(--accent);
       color: #fff;
       border: none;
-      border-radius: 8px;
+      border-radius: 14px;
       font-size: 14px;
-      font-weight: 600;
+      font-weight: 700;
       cursor: pointer;
-      transition: background 0.2s;
+      transition: transform 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+      box-shadow: 0 14px 22px rgba(255, 46, 136, 0.25);
     }
-    button#colorizeAll:hover:not(:disabled) { background: #c2185b; }
-    button#colorizeAll:disabled { background: #555; cursor: not-allowed; }
-    #message { margin-top: 10px; font-size: 12px; color: #aaa; text-align: center; min-height: 16px; }
-    .emoji { font-size: 22px; }
+
+    button#colorizeAll:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 16px 26px rgba(255, 46, 136, 0.32);
+    }
+
+    button#colorizeAll:disabled {
+      background: linear-gradient(90deg, #52526b, #5e5e72);
+      box-shadow: none;
+      cursor: not-allowed;
+      opacity: 0.9;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+      min-height: 18px;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
+
+    .status-pill {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--accent-solid);
+      box-shadow: 0 0 0 4px var(--accent-soft);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+    }
+
+    .status-pill.visible {
+      opacity: 1;
+    }
   </style>
 </head>
 <body>
-  <div class="header">
-    <span class="emoji">🎨</span>
-    <h1>Manga Colorizer</h1>
-    <div id="statusDot" class="status-dot"></div>
+  <div class="shell">
+    <div class="header">
+      <span class="emoji">🎨</span>
+      <div class="title-group">
+        <h1>Manga Colorizer</h1>
+        <p>Track chapter progress as panels finish.</p>
+      </div>
+      <div id="statusDot" class="status-dot"></div>
+    </div>
+
+    <div class="stats">
+      <div class="stats-top">
+        <div>
+          <div class="stats-label">Page Progress</div>
+          <div class="stats-value"><span id="colorized">0</span>/<span id="total">0</span></div>
+        </div>
+        <div class="stats-meta">
+          <strong id="progressPercent">0%</strong>
+          <span id="progressSummary">0 of 0 images done</span>
+        </div>
+      </div>
+
+      <div class="progress-track" aria-hidden="true">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+
+      <div class="progress-text">
+        <span id="progressCaption">Waiting for page scan</span>
+        <strong id="remainingLabel">0 remaining</strong>
+      </div>
+
+      <div class="mode-row">
+        <span class="mode-label">Colorize All Mode</span>
+        <span id="modeBadge" class="mode-badge idle">Waiting</span>
+      </div>
+    </div>
+
+    <button id="colorizeAll" disabled>Colorize All Images</button>
+
+    <div class="status-row">
+      <span id="statusPulse" class="status-pill"></span>
+      <div id="message">Checking server...</div>
+    </div>
   </div>
-  <div class="stats">
-    Images on page: <span id="total">–</span><br>
-    Colorized: <span id="colorized">–</span>
-  </div>
-  <button id="colorizeAll" disabled>Colorize All Images</button>
-  <div id="message">Checking server...</div>
+
   <script src="popup.js"></script>
 </body>
 </html>
